@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ハンドレンジ塗り絵</title>
+<meta name="claude:search" content="ポーカーのリングゲーム用プリフロップ・ハンドレンジ表を色塗りで覚える学習ゲーム。13×13の表をすべてグレー（フォールド）の状態から、下の凡例の色をタップで選んでセルを塗っていく。間違えたセルにはその場で×印が付き、見本画像のアップロードや正解表の編集もできる。">
+<style>
+/* VOICE: 落ち着いた練習帳。迷わず塗れることが最優先
+   IDEA: カジノのフェルトの上に置いたレンジ表の塗り絵ドリル
+   PICTURE: 13×13の表そのもの
+   COLOUR and TYPE: フェルト緑の帯 + 白い表、M PLUS 1p
+   LAYOUT: 上に表、下に固定の色パレット（凡例） */
+:root{color-scheme:light dark;--bg:light-dark(#eef1ee,#111614);--ink:light-dark(#15201b,#e8eee9);--felt:light-dark(#0f5a3a,#0c3d29);--panel:light-dark(#fff,#1b2420);--line:light-dark(#2a332e,#55625b);--mute:light-dark(#9aa3a0,#7d8984)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 "M PLUS 1p","Hiragino Sans","Noto Sans JP",sans-serif;overflow-x:clip;padding-bottom:calc(var(--legend-h,190px) + env(safe-area-inset-bottom))}
+button{font:inherit;color:inherit;cursor:pointer}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=M+PLUS+1p:wght@500;700;800&display=swap">
+</head>
+<body>
+
+<style>
+.top{background:var(--felt);color:#fff;padding:10px 10px 12px}
+.top h1{margin:0;font-size:19px;line-height:1.2;font-weight:800}
+.stats{display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:6px;font-size:13px}
+.stats b{font-size:16px}
+.bar{height:6px;background:rgba(255,255,255,.2);border-radius:3px;margin-top:6px;overflow:hidden}
+.bar i{display:block;height:100%;width:0;background:#ffe14d;transition:width .3s}
+.editnote{display:none;background:#ffe14d;color:#222;font-weight:700;font-size:13px;padding:6px 10px;text-align:center}
+body.edit .editnote{display:block}
+</style>
+<header class="top">
+  <h1>リングゲームのハンドレンジ表 塗り絵</h1>
+  <div class="stats"><span>正解 <b id="sOk">0</b>/169</span><span>今の間違い <b id="sNg">0</b></span><span>ミス累計 <b id="sMiss">0</b></span></div>
+  <div class="bar"><i id="prog"></i></div>
+</header>
+<div class="editnote">正解編集モード：塗った色がそのまま正解になります</div>
+
+<style>
+.wrap{padding:8px;max-width:640px;margin:0 auto}
+.grid{display:grid;grid-template-columns:repeat(13,minmax(0,1fr));border:1.5px solid var(--line);background:var(--line);gap:1px;touch-action:none;user-select:none;-webkit-user-select:none}
+.c{position:relative;aspect-ratio:1/1.05;display:flex;align-items:center;justify-content:center;background:#b5b6ba;color:#1a1a1a;font-size:clamp(8px,2.45vw,13px);font-weight:700;letter-spacing:-.04em;white-space:nowrap;overflow:hidden}
+.c.on{color:#1a1a1a}
+.c.k{box-shadow:inset 0 0 0 2.5px #e6388f}
+.c.ng::after{content:"✕";position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:clamp(16px,5vw,26px);font-weight:800;color:#000;text-shadow:0 0 3px #fff,0 0 3px #fff;opacity:.85}
+.c.ng{outline:2px dashed #000;outline-offset:-3px}
+.c.ok-flash{animation:fl .4s}
+@keyframes fl{50%{filter:brightness(1.25)}}
+body.peek .c{color:#1a1a1a}
+.tools{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.tools button,.tools label{flex:1 1 calc(50% - 6px);min-height:44px;border:1.5px solid var(--line);background:var(--panel);border-radius:8px;font-size:14px;font-weight:700;display:flex;align-items:center;justify-content:center;text-align:center;padding:4px 6px;cursor:pointer}
+.tools button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.tools input{display:none}
+</style>
+<main class="wrap">
+  <div class="grid" id="grid" aria-label="ハンドレンジ表"></div>
+
+  <div class="tools">
+    <button id="bPeek" aria-pressed="false">正解をのぞく（押している間）</button>
+    <button id="bReset">最初からやり直す</button>
+    <label>見本の画像をアップ<input type="file" id="fImg" accept="image/*"></label>
+    <button id="bShowImg" aria-pressed="false">見本の画像を表示</button>
+    <button id="bEdit" aria-pressed="false">正解表を編集</button>
+    <button id="bData">正解表の書き出し / 読み込み</button>
+  </div>
+
+<style>
+.panel{background:var(--panel);border:1.5px solid var(--line);border-radius:10px;padding:10px;margin-top:10px}
+.panel[hidden]{display:none}
+.panel img{display:block;width:100%;height:auto;border-radius:6px}
+.panel h2{margin:0 0 6px;font-size:16px}
+.panel p{margin:4px 0;font-size:14px}
+.panel textarea{width:100%;min-height:120px;font:13px/1.4 ui-monospace,monospace;border:1px solid var(--line);border-radius:6px;padding:6px;background:var(--bg);color:var(--ink)}
+.row{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.row button{min-height:44px;flex:1 1 30%;border:1.5px solid var(--line);border-radius:8px;background:var(--bg);font-weight:700;font-size:14px}
+.msg{font-size:13px;color:var(--mute);min-height:1.2em}
+.guide ul{margin:4px 0;padding-left:1.2em;font-size:14px}
+</style>
+  <section class="panel" id="pImg" hidden>
+    <h2>見本の画像</h2>
+    <img id="refImg" alt="アップロードしたレンジ表の画像">
+    <div class="row"><button id="bDelImg">画像を削除</button></div>
+  </section>
+
+  <section class="panel" id="pConfirm" hidden>
+    <p><b>塗った色をすべて消して最初からやり直しますか？</b></p>
+    <div class="row"><button id="bYes">消してやり直す</button><button id="bNo">やめる</button></div>
+  </section>
+
+  <section class="panel" id="pData" hidden>
+    <h2>正解表のデータ</h2>
+    <p>13行×13文字（P紫 R赤 Y黄 G緑 B水色 W白 K ピンク枠 F灰）。別の表に差し替えるときは貼り付けて「読み込む」。</p>
+    <textarea id="taData" spellcheck="false"></textarea>
+    <div class="row"><button id="bCopy">コピー</button><button id="bLoad">読み込む</button><button id="bDefault">本の表に戻す</button></div>
+    <div class="msg" id="dMsg"></div>
+  </section>
+
+  <section class="panel guide">
+    <h2>選択すべきアクション</h2>
+    <ul>
+      <li>オープン：ポジションと同じ色のハンドを持つとき</li>
+      <li>コール：ポジションの色より1ランク上のハンドを持つとき</li>
+      <li>レイズ：ポジションの色より2ランク以上のハンドを持つとき</li>
+      <li>フォールド：上記以外</li>
+      <li>BBは水色以上でコール。COに対しては白色以上、BTNに対してはピンク枠でコールできる</li>
+    </ul>
+  </section>
+</main>
+
+<style>
+.legend{position:fixed;left:0;right:0;bottom:0;background:var(--panel);border-top:2px solid var(--line);padding:6px 6px calc(6px + env(safe-area-inset-bottom));z-index:5;box-shadow:0 -4px 14px rgba(0,0,0,.15)}
+.legend .in{max-width:640px;margin:0 auto;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px}
+.lg{display:flex;align-items:center;gap:6px;min-height:40px;padding:3px 6px;border:2px solid transparent;border-radius:8px;background:none;text-align:left;font-size:12.5px;line-height:1.25;font-weight:700}
+.lg .sw{flex:none;width:30px;height:26px;border:1.5px solid #333;border-radius:4px}
+.lg[aria-pressed=true]{border-color:var(--ink);background:light-dark(#eef1ee,#26312c)}
+.lg[aria-pressed=true] .sw{outline:3px solid #ffe14d;outline-offset:1px}
+.lg.eraser .sw{background:repeating-linear-gradient(45deg,#b5b6ba 0 5px,#fff 5px 10px)}
+</style>
+<nav class="legend" id="legend"><div class="in" id="lgIn"></div></nav>
+
+<script>
+{
+const R='AKQJT98765432'.split('');
+const COL={P:'#8f73d9',R:'#e2333f',Y:'#f6c500',G:'#40a637',B:'#5ec6ee',W:'#ffffff',K:'#c4c5c8',F:'#b5b6ba'};
+const LEG=[
+ ['P','UTG（後ろに8人）の強ハンド'],['B','CO（後ろに3人）のハンド'],
+ ['R','UTG（後ろに8人）のハンド'],['W','BTN（後ろに0〜2人）のハンド'],
+ ['Y','EP（後ろに6〜7人）のハンド'],['K','BBのみBTNのレイズにコールOK'],
+ ['G','LJ、HJ（後ろに4〜5人）のハンド'],['F','フォールド'],
+ ['E','消しゴム（グレーに戻す）']];
+const DEF=['PPRRRGGGGGGGG','PPRYGGWWWWWWW','RYPYGBWWWKKKK','YGBRYBWWKFFFF','GBWBRGBKFFFFF','BWWWWRBWKFFFF','WFFFFKYWKFFFF','WFFFFFFYWKFFF','KFFFFFFFGWKFF','FFFFFFFFFGKFF','FFFFFFFFFFBFF','FFFFFFFFFFFBF','FFFFFFFFFFFFB'];
+const store={get(k){try{return JSON.parse(localStorage.getItem('rp_'+k))}catch(e){return null}},set(k,v){try{localStorage.setItem('rp_'+k,JSON.stringify(v))}catch(e){}}};
+
+let ans=valid(store.get('ans'))?store.get('ans'):DEF.slice();
+let paint=store.get('paint')||Array(169).fill('');
+let miss=store.get('miss')||0;
+let sel='P',edit=false,down=false,last=-1;
+
+function valid(a){return Array.isArray(a)&&a.length===13&&a.every(r=>typeof r==='string'&&/^[PRYGBWKF]{13}$/.test(r))}
+const label=(i,j)=>i===j?R[i]+R[j]:j>i?R[i]+R[j]+'s':R[j]+R[i]+'o';
+const key=n=>ans[Math.floor(n/13)][n%13];
+
+const grid=document.getElementById('grid');
+grid.innerHTML=Array.from({length:169},(_,n)=>`<div class="c" data-n="${n}">${label(Math.floor(n/13),n%13)}</div>`).join('');
+const cells=[...grid.children];
+
+function draw(n,peek){
+  const c=cells[n],v=peek?key(n):paint[n];
+  c.style.background=COL[v||'F'];
+  c.classList.toggle('k',v==='K');
+  c.classList.toggle('ng',!peek&&!!v&&v!==key(n));
+}
+function drawAll(peek){cells.forEach((_,n)=>draw(n,peek));stats()}
+function stats(){
+  let ok=0,ng=0;
+  paint.forEach((v,n)=>{if((v||'F')===key(n))ok++;else if(v)ng++});
+  document.getElementById('sOk').textContent=ok;
+  document.getElementById('sNg').textContent=ng;
+  document.getElementById('sMiss').textContent=miss;
+  document.getElementById('prog').style.width=(ok/169*100)+'%';
+  document.getElementById('sOk').parentNode.lastChild.textContent=ok===169?'/169 🎉 完成！':'/169';
+}
+
+function apply(n){
+  if(n<0||n===last)return; last=n;
+  if(edit){
+    if(sel==='E')return;
+    const r=Math.floor(n/13),c=n%13;
+    ans[r]=ans[r].slice(0,c)+sel+ans[r].slice(c+1);
+    store.set('ans',ans);
+    draw(n,true); stats(); return;
+  }
+  const v=sel==='E'?'':sel;
+  if(paint[n]===v)return;
+  paint[n]=v;
+  if(v&&v!==key(n))miss++;
+  draw(n);
+  if(v&&v===key(n)){cells[n].classList.remove('ok-flash');void cells[n].offsetWidth;cells[n].classList.add('ok-flash')}
+  stats(); store.set('paint',paint); store.set('miss',miss);
+}
+const cellAt=(x,y)=>{const e=document.elementFromPoint(x,y);return e&&e.classList.contains('c')?+e.dataset.n:-1};
+grid.addEventListener('pointerdown',e=>{down=true;last=-1;apply(cellAt(e.clientX,e.clientY));e.preventDefault()});
+grid.addEventListener('pointermove',e=>{if(down)apply(cellAt(e.clientX,e.clientY))});
+addEventListener('pointerup',()=>{down=false;last=-1});
+addEventListener('pointercancel',()=>{down=false;last=-1});
+
+// legend
+const lgIn=document.getElementById('lgIn');
+lgIn.innerHTML=LEG.map(([k,t])=>`<button class="lg${k==='E'?' eraser':''}" data-k="${k}" aria-pressed="${k===sel}"><span class="sw" style="${k==='E'?'':'background:'+COL[k]+';'}${k==='K'?'box-shadow:inset 0 0 0 3px #e6388f;':''}"></span><span>${t}</span></button>`).join('');
+lgIn.addEventListener('click',e=>{const b=e.target.closest('.lg');if(!b)return;sel=b.dataset.k;lgIn.querySelectorAll('.lg').forEach(x=>x.setAttribute('aria-pressed',x===b))});
+const lgRO=new ResizeObserver(()=>document.body.style.setProperty('--legend-h',document.getElementById('legend').offsetHeight+'px'));
+lgRO.observe(document.getElementById('legend'));
+
+// peek (hold)
+const bPeek=document.getElementById('bPeek');
+const peekOn=e=>{e.preventDefault();bPeek.setAttribute('aria-pressed','true');document.body.classList.add('peek');cells.forEach((_,n)=>draw(n,true))};
+const peekOff=()=>{if(bPeek.getAttribute('aria-pressed')!=='true')return;bPeek.setAttribute('aria-pressed','false');document.body.classList.remove('peek');drawAll()};
+bPeek.addEventListener('pointerdown',peekOn);
+['pointerup','pointerleave','pointercancel'].forEach(t=>bPeek.addEventListener(t,peekOff));
+bPeek.addEventListener('contextmenu',e=>e.preventDefault());
+
+// reset
+const pConfirm=document.getElementById('pConfirm');
+document.getElementById('bReset').onclick=()=>{pConfirm.hidden=false;pConfirm.scrollIntoView({behavior:'smooth',block:'center'})};
+document.getElementById('bNo').onclick=()=>pConfirm.hidden=true;
+document.getElementById('bYes').onclick=()=>{paint=Array(169).fill('');miss=0;store.set('paint',paint);store.set('miss',0);drawAll();pConfirm.hidden=true;scrollTo({top:0,behavior:'smooth'})};
+
+// reference image
+const pImg=document.getElementById('pImg'),img=document.getElementById('refImg'),bShow=document.getElementById('bShowImg');
+const setImg=src=>{img.src=src||'';bShow.disabled=!src;bShow.style.opacity=src?1:.5;if(!src){pImg.hidden=true;bShow.setAttribute('aria-pressed','false')}};
+setImg(store.get('img'));
+document.getElementById('fImg').onchange=e=>{
+  const f=e.target.files[0];if(!f)return;
+  const rd=new FileReader();
+  rd.onload=()=>{
+    const im=new Image();
+    im.onload=()=>{const s=Math.min(1,1400/Math.max(im.width,im.height)),cv=document.createElement('canvas');cv.width=im.width*s;cv.height=im.height*s;cv.getContext('2d').drawImage(im,0,0,cv.width,cv.height);const d=cv.toDataURL('image/jpeg',.85);setImg(d);store.set('img',d);pImg.hidden=false;bShow.setAttribute('aria-pressed','true')};
+    im.src=rd.result};
+  rd.readAsDataURL(f);e.target.value='';
+};
+bShow.onclick=()=>{const on=pImg.hidden;pImg.hidden=!on;bShow.setAttribute('aria-pressed',on);if(on)pImg.scrollIntoView({behavior:'smooth',block:'start'})};
+document.getElementById('bDelImg').onclick=()=>{setImg('');try{localStorage.removeItem('rp_img')}catch(e){}};
+
+// edit mode
+const bEdit=document.getElementById('bEdit');
+bEdit.onclick=()=>{edit=!edit;bEdit.setAttribute('aria-pressed',edit);document.body.classList.toggle('edit',edit);bEdit.textContent=edit?'編集を終える':'正解表を編集';if(edit){cells.forEach((_,n)=>draw(n,true))}else drawAll()};
+
+// data import/export
+const pData=document.getElementById('pData'),ta=document.getElementById('taData'),dMsg=document.getElementById('dMsg');
+document.getElementById('bData').onclick=()=>{pData.hidden=!pData.hidden;ta.value=ans.join('\n');dMsg.textContent='';if(!pData.hidden)pData.scrollIntoView({behavior:'smooth',block:'start'})};
+document.getElementById('bCopy').onclick=async()=>{try{await navigator.clipboard.writeText(ta.value);dMsg.textContent='コピーしました'}catch(e){ta.select();dMsg.textContent='選択しました。長押しでコピーしてください'}};
+document.getElementById('bLoad').onclick=()=>{const a=ta.value.toUpperCase().split(/\s+/).filter(Boolean);if(!valid(a)){dMsg.textContent='13文字×13行（PRYGBWKFのみ）になっていません';return}ans=a;store.set('ans',ans);drawAll(edit);dMsg.textContent='正解表を読み込みました'};
+document.getElementById('bDefault').onclick=()=>{ans=DEF.slice();store.set('ans',ans);ta.value=ans.join('\n');drawAll(edit);dMsg.textContent='本の表に戻しました'};
+
+drawAll();
+}
+</script>
+</body>
+</html>
