@@ -41,7 +41,7 @@ body.edit .editnote{display:block}
 
 <style>
 .wrap{padding:8px;max-width:640px;margin:0 auto}
-.grid{display:grid;grid-template-columns:repeat(13,minmax(0,1fr));border:1.5px solid var(--line);background:var(--line);gap:1px;touch-action:none;user-select:none;-webkit-user-select:none}
+.grid{display:grid;grid-template-columns:repeat(13,minmax(0,1fr));border:1.5px solid var(--line);background:var(--line);gap:1px;touch-action:manipulation;user-select:none;-webkit-user-select:none}
 .c{position:relative;aspect-ratio:1/1.05;display:flex;align-items:center;justify-content:center;background:#b5b6ba;color:#1a1a1a;font-size:clamp(8px,2.45vw,13px);font-weight:700;letter-spacing:-.04em;white-space:nowrap;overflow:hidden}
 .c.on{color:#1a1a1a}
 .c.k{box-shadow:inset 0 0 0 2.5px #e6388f}
@@ -137,7 +137,7 @@ const store={get(k){try{return JSON.parse(localStorage.getItem('rp_'+k))}catch(e
 let ans=valid(store.get('ans'))?store.get('ans'):DEF.slice();
 let paint=store.get('paint')||Array(169).fill('');
 let miss=store.get('miss')||0;
-let sel='P',edit=false,down=false,last=-1;
+let sel='P',edit=false;
 
 function valid(a){return Array.isArray(a)&&a.length===13&&a.every(r=>typeof r==='string'&&/^[PRYGBWKF]{13}$/.test(r))}
 const label=(i,j)=>i===j?R[i]+R[j]:j>i?R[i]+R[j]+'s':R[j]+R[i]+'o';
@@ -164,28 +164,59 @@ function stats(){
   document.getElementById('sOk').parentNode.lastChild.textContent=ok===169?'/169 🎉 完成！':'/169';
 }
 
+const wrongTimers=new Map();
+let tapState=null;
+const activePtrs=new Set();
+
 function apply(n){
-  if(n<0||n===last)return; last=n;
+  if(n<0)return;
+  if(wrongTimers.has(n)){clearTimeout(wrongTimers.get(n));wrongTimers.delete(n)}
   if(edit){
     if(sel==='E')return;
     const r=Math.floor(n/13),c=n%13;
     ans[r]=ans[r].slice(0,c)+sel+ans[r].slice(c+1);
     store.set('ans',ans);
-    draw(n,true); stats(); return;
+    draw(n,true);stats();return;
   }
   const v=sel==='E'?'':sel;
   if(paint[n]===v)return;
   paint[n]=v;
-  if(v&&v!==key(n))miss++;
-  draw(n);
-  if(v&&v===key(n)){cells[n].classList.remove('ok-flash');void cells[n].offsetWidth;cells[n].classList.add('ok-flash')}
-  stats(); store.set('paint',paint); store.set('miss',miss);
+  if(v&&v!==key(n)){
+    miss++;
+    draw(n);stats();
+    store.set('paint',paint);store.set('miss',miss);
+    wrongTimers.set(n,setTimeout(()=>{
+      wrongTimers.delete(n);
+      paint[n]='';draw(n);stats();store.set('paint',paint);
+    },1000));
+  }else{
+    draw(n);
+    if(v&&v===key(n)){cells[n].classList.remove('ok-flash');void cells[n].offsetWidth;cells[n].classList.add('ok-flash')}
+    stats();store.set('paint',paint);store.set('miss',miss);
+  }
 }
 const cellAt=(x,y)=>{const e=document.elementFromPoint(x,y);return e&&e.classList.contains('c')?+e.dataset.n:-1};
-grid.addEventListener('pointerdown',e=>{down=true;last=-1;apply(cellAt(e.clientX,e.clientY));e.preventDefault()});
-grid.addEventListener('pointermove',e=>{if(down)apply(cellAt(e.clientX,e.clientY))});
-addEventListener('pointerup',()=>{down=false;last=-1});
-addEventListener('pointercancel',()=>{down=false;last=-1});
+grid.addEventListener('pointerdown',e=>{
+  activePtrs.add(e.pointerId);
+  if(activePtrs.size>1){tapState=null;return;}
+  tapState={x:e.clientX,y:e.clientY,t:Date.now(),n:cellAt(e.clientX,e.clientY),id:e.pointerId};
+});
+grid.addEventListener('pointermove',e=>{
+  if(!tapState||e.pointerId!==tapState.id)return;
+  if(Math.hypot(e.clientX-tapState.x,e.clientY-tapState.y)>=10)tapState=null;
+});
+document.addEventListener('pointerup',e=>{
+  activePtrs.delete(e.pointerId);
+  if(!tapState||e.pointerId!==tapState.id){tapState=null;return;}
+  if(Date.now()-tapState.t>=500){tapState=null;return;}
+  const n=cellAt(e.clientX,e.clientY);
+  if(n===tapState.n&&n>=0)apply(n);
+  tapState=null;
+});
+document.addEventListener('pointercancel',e=>{
+  activePtrs.delete(e.pointerId);
+  if(tapState&&e.pointerId===tapState.id)tapState=null;
+});
 
 // legend
 const lgIn=document.getElementById('lgIn');
